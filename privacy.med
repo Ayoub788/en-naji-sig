@@ -1,0 +1,10 @@
+Politique de confidentialité - EN_NAJI SIG
+
+Dernière mise à jour : 2026
+
+L'application EN_NAJI SIG (plugin QGIS) respecte pleinement votre vie privée :
+
+1. Aucune collecte externe : Aucune donnée personnelle ni donnée géographique (SIG) n'est collectée, vendue ou stockée sur des serveurs externes.
+2. Stockage privé sur votre Google Drive : Vos projets et couches vectorielles (`.gpkg`) sont enregistrés uniquement sur votre propre compte Google Drive  dans le dossier `Naji_SIG_Cloud`.
+3. Utilisation des autorisations Google : L'accès à votre adresse e-mail et à votre profil sert uniquement à identifier et afficher votre compte connecté dans l'interface du plugin QGIS.
+4. Révocation de l'accès : Vous pouvez déconnecter votre compte à tout moment depuis le plugin ou révoquer l'accès via les paramètres de sécurité de votre compte Google.
