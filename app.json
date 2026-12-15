@@ -1,0 +1,63 @@
+{
+  "expo": {
+    "name": "EN_NAJI SIG",
+    "slug": "en-naji-sig",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "ennajisig",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0f172a",
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ayoub788.ennajisig",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "EN_NAJI SIG a besoin de votre position pour la collecte SIG sur le terrain.",
+        "NSCameraUsageDescription": "Prise de photos pour les entités SIG.",
+        "NSMicrophoneUsageDescription": "Enregistrement de notes vocales.",
+        "NSPhotoLibraryUsageDescription": "Choix de photos pour les entités SIG."
+      }
+    },
+    "android": {
+      "package": "com.ayoub788.ennajisig",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": ""
+        }
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Position GPS pour la collecte terrain."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Permettre la prise de photos terrain."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Permettre l'enregistrement de notes vocales."
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": ""
+      }
+    }
+  }
+}
