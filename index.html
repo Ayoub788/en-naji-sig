@@ -3,14 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="EN_NAJI SIG Terrain — collecte de données GPS, photos, vidéos et audios synchronisée avec QGIS via Google Drive." />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="EN_NAJI SIG" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/favicon.svg" />
   <title>EN_NAJI SIG Terrain — Collecte SIG & Cloud</title>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
 
-  <!-- Leaflet CSS & JS -->
+  <!-- Leaflet CSS & JS (CDN, cached by Service Worker for offline) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
@@ -143,6 +149,12 @@
     <span id="gps-coords-text">GPS: Recherche...</span>
   </div>
 
+  <!-- OFFLINE STATUS PILL (Bottom Right) -->
+  <div id="offline-pill" class="hidden fixed bottom-20 right-3 z-20 bg-slate-900/95 text-amber-300 text-[11px] px-3 py-1.5 rounded-full shadow-lg border border-amber-500/40 flex items-center gap-2 backdrop-blur">
+    <i class="ph-bold ph-wifi-slash"></i>
+    <span>Hors-ligne — cartes consultées disponibles</span>
+  </div>
+
   <!-- BOTTOM ACTION BAR -->
   <div class="fixed bottom-3 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[480px] z-20 bg-slate-900/95 backdrop-blur rounded-2xl shadow-2xl border border-slate-800 p-2 flex items-center justify-between gap-2">
     <button onclick="toggleLayersDrawer()" class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 transition border border-slate-700">
@@ -219,6 +231,15 @@
           <i class="ph-bold ph-play-circle text-base text-emerald-400"></i>
           <span>Mode Démo Hors-Ligne (app_test_snc)</span>
         </button>
+
+        <!-- PWA Install Button -->
+        <button id="btn-install-app" onclick="installApp()" class="hidden w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg transition">
+          <i class="ph-bold ph-download-simple text-base"></i>
+          <span>Installer l'application (PWA)</span>
+        </button>
+        <p id="ios-install-hint" class="hidden text-center text-[11px] text-slate-500 leading-relaxed">
+          Sur iPhone / iPad : touchez <b>Partager</b> puis <b>« Sur l'écran d'accueil »</b>.
+        </p>
       </div>
     </div>
   </div>
@@ -1505,6 +1526,75 @@
       clearTimeout(toastTimeout);
       toastTimeout = setTimeout(() => toast.classList.add("hidden"), 3200);
     }
+
+    // =========================================================================
+    // 11. PWA LIFECYCLE (install prompt, offline status, service worker)
+    // =========================================================================
+    let deferredInstallPrompt = null;
+
+    function installApp() {
+      if (!deferredInstallPrompt) {
+        showToast("Installation non disponible : utilisez « Ajouter à l'écran d'accueil »", "warning");
+        return;
+      }
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then((choice) => {
+        if (choice.outcome === "accepted") {
+          showToast("Installation de l'application...", "check");
+        }
+        deferredInstallPrompt = null;
+        document.getElementById("btn-install-app").classList.add("hidden");
+      });
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      document.getElementById("btn-install-app").classList.remove("hidden");
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      document.getElementById("btn-install-app").classList.add("hidden");
+      showToast("Application installée ✔", "check");
+    });
+
+    function updateOnlineStatus() {
+      const pill = document.getElementById("offline-pill");
+      if (pill) pill.classList.toggle("hidden", navigator.onLine);
+    }
+
+    window.addEventListener("online", () => {
+      updateOnlineStatus();
+      showToast("Connexion rétablie — synchronisation Drive disponible", "check");
+    });
+
+    window.addEventListener("offline", () => {
+      updateOnlineStatus();
+      showToast("Mode hors-ligne : la saisie continue, la sync reprendra plus tard", "warning");
+    });
+
+    // iOS Safari does not support beforeinstallprompt: show manual instructions.
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !window.matchMedia("(display-mode: standalone)").matches) {
+      const iosHint = document.getElementById("ios-install-hint");
+      if (iosHint) iosHint.classList.remove("hidden");
+    }
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch((err) => {
+          console.warn("SW registration failed:", err);
+        });
+      });
+    }
+
+    // PWA shortcut: ./?demo=1 opens the offline demo project directly.
+    window.addEventListener("DOMContentLoaded", () => {
+      updateOnlineStatus();
+      if (new URLSearchParams(window.location.search).get("demo") === "1") {
+        setTimeout(() => { loadDemoProject(); }, 250);
+      }
+    });
   </script>
 </body>
   </html>
