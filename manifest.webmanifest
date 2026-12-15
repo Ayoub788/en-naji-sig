@@ -1,0 +1,43 @@
+{
+  "id": "./",
+  "name": "EN_NAJI SIG Terrain",
+  "short_name": "EN_NAJI SIG",
+  "description": "Collecte de données GPS, photos, vidéos et audios synchronisée avec QGIS via Google Drive.",
+  "lang": "fr",
+  "dir": "ltr",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Mode Démo hors-ligne",
+      "short_name": "Démo",
+      "description": "Ouvrir directement le projet de démonstration app_test_snc.",
+      "url": "./?demo=1",
+      "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
+  ]
+}
