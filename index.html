@@ -1,1 +1,565 @@
-<PLACEHOLDER>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="EN_NAJI SIG Terrain — collecte de données GPS, photos, vidéos et audios synchronisée avec QGIS via Google Drive." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="EN_NAJI SIG" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/favicon.svg" />
+  <title>EN_NAJI SIG Terrain — Collecte SIG & Cloud</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet CSS & JS (CDN, cached by Service Worker for offline) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Phosphor Icons -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+  <!-- Google Identity Services (OAuth2 Client-Side) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <!-- Google Fonts: Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    * { font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; width: 100%; margin: 0; padding: 0; overflow: hidden; background: #0f172a; }
+    #map { height: 100%; width: 100%; z-index: 1; }
+
+    /* GPS Pulse Animation */
+    .gps-pulse {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #0ea5e9;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 rgba(14, 165, 233, 0.6);
+      animation: pulse-ring 1.8s infinite;
+    }
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.7); }
+      70% { box-shadow: 0 0 0 18px rgba(14, 165, 233, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0); }
+    }
+
+    /* Custom scrollbar for drawers */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+
+    /* Leaflet controls adjustment */
+    .leaflet-top.leaflet-left { top: 74px; }
+    .leaflet-control-attribution { font-size: 10px; background: rgba(15, 23, 42, 0.75) !important; color: #cbd5e1 !important; border-radius: 6px; }
+    .leaflet-control-attribution a { color: #38bdf8 !important; }
+
+    /* ===== DESSIN PRO : poignées de sommets ===== */
+    .vertex-handle {
+      background: #ffffff;
+      border: 3px solid #10b981;
+      border-radius: 50%;
+      box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+      cursor: move;
+    }
+    .vertex-handle-edit {
+      background: #f59e0b;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+      cursor: move;
+    }
+    .sig-label-plain {
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      padding: 0;
+    }
+    .leaflet-tooltip.sig-label-plain:before { display: none; }
+  </style>
+</head>
+<body class="relative select-none bg-slate-950 text-slate-900">
+
+  <!-- TOP HEADER BAR -->
+  <header class="fixed top-0 left-0 right-0 z-30 bg-slate-900/95 backdrop-blur text-white border-b border-slate-800 shadow-xl px-3 py-2.5 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shrink-0 shadow-lg shadow-emerald-950/50">
+        <i class="ph-bold ph-compass text-xl text-white"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <h1 class="font-bold text-sm sm:text-base tracking-tight truncate">EN_NAJI SIG</h1>
+          <span id="badge-mode" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30">
+            Hors-ligne
+          </span>
+        </div>
+        <p id="header-project-name" class="text-xs text-slate-400 truncate">Aucun projet chargé</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button onclick="handleProjectsButtonClick()" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 transition flex items-center gap-1.5 text-xs font-medium border border-slate-700" title="Projets Cloud">
+        <i class="ph-bold ph-folder-open text-base text-sky-400"></i>
+        <span class="hidden sm:inline">Projets</span>
+      </button>
+
+      <button id="btn-sync-drive" onclick="syncToGoogleDrive()" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition flex items-center gap-1.5 text-xs font-bold shadow-lg shadow-emerald-950/50 relative">
+        <i class="ph-bold ph-cloud-arrow-up text-base"></i>
+        <span>Sync</span>
+        <span id="pending-badge" class="hidden absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
+      </button>
+
+      <button onclick="openAuthModal()" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 transition border border-slate-700" title="Compte Google">
+        <i class="ph-bold ph-user-circle text-lg text-slate-300"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAP CONTAINER -->
+  <div id="map"></div>
+
+  <!-- DIGITIZING BANNER (Shown when drawing line/polygon/point) -->
+  <div id="digitize-banner" class="hidden fixed top-16 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[460px] z-30 bg-slate-900/95 text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 backdrop-blur">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-3 h-3 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
+        <div class="min-w-0">
+          <p id="digitize-title" class="text-xs font-bold text-emerald-300 truncate">Mode Saisie : Point</p>
+          <p id="digitize-hint" class="text-[11px] text-slate-300 truncate">Touchez la carte ou utilisez le GPS</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-digitize-undo" onclick="undoLastVertex()" class="hidden px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-semibold flex items-center gap-1" title="Annuler le dernier sommet (Undo)">
+          <i class="ph-bold ph-arrow-counter-clockwise"></i>
+        </button>
+        <button id="btn-digitize-gps" onclick="addVertexFromGPS()" class="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold flex items-center gap-1">
+          <i class="ph-bold ph-crosshair"></i> GPS
+        </button>
+        <button id="btn-digitize-finish" onclick="finishDigitizing()" class="hidden px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold">
+          Terminer
+        </button>
+        <button onclick="cancelDigitizing()" class="p-1.5 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs" title="Annuler">
+          <i class="ph-bold ph-x"></i>
+        </button>
+      </div>
+    </div>
+    <div id="digitize-measure" class="hidden mt-2 pt-2 border-t border-slate-700/60 flex items-center gap-2 text-[12px] font-bold text-sky-300">
+      <i class="ph-bold ph-ruler text-base shrink-0"></i>
+      <span id="digitize-measure-text">—</span>
+    </div>
+  </div>
+
+  <!-- FLOATING RIGHT CONTROLS (GPS & Basemap) -->
+  <div class="fixed right-3 top-20 z-20 flex flex-col gap-2">
+    <button id="btn-gps" onclick="toggleGPS()" class="w-11 h-11 rounded-2xl bg-slate-900/90 text-white shadow-xl flex items-center justify-center hover:bg-slate-800 active:scale-95 transition border border-slate-700 backdrop-blur" title="Ma Position GPS">
+      <i id="gps-icon" class="ph-bold ph-navigation-arrow text-xl text-slate-300"></i>
+    </button>
+
+    <button onclick="capturePointAtCurrentGPS()" class="w-11 h-11 rounded-2xl bg-slate-900/90 text-white shadow-xl flex items-center justify-center hover:bg-slate-800 active:scale-95 transition border border-slate-700 backdrop-blur" title="Capturer un point à ma position GPS">
+      <i class="ph-bold ph-crosshair text-xl text-emerald-400"></i>
+    </button>
+
+    <button onclick="cycleBasemap()" class="w-11 h-11 rounded-2xl bg-slate-900/90 text-white shadow-xl flex items-center justify-center hover:bg-slate-800 active:scale-95 transition border border-slate-700 backdrop-blur" title="Changer fond de carte (Satellite / Hybride / OSM)">
+      <i class="ph-bold ph-globe-hemisphere-west text-xl text-sky-400"></i>
+    </button>
+
+    <button id="btn-edit-vertices" onclick="toggleEditMode()" class="w-11 h-11 rounded-2xl bg-slate-900/90 text-white shadow-xl flex items-center justify-center hover:bg-slate-800 active:scale-95 transition border border-slate-700 backdrop-blur" title="Édition des sommets (glisser-déposer)">
+      <i class="ph-bold ph-cursor text-xl text-amber-400"></i>
+    </button>
+
+    <button onclick="openShapesModal()" class="w-11 h-11 rounded-2xl bg-slate-900/90 text-white shadow-xl flex items-center justify-center hover:bg-slate-800 active:scale-95 transition border border-slate-700 backdrop-blur" title="Formes rapides : Cercle / Rectangle / Décalage (Buffer)">
+      <i class="ph-bold ph-shapes text-xl text-violet-400"></i>
+    </button>
+
+    <button id="btn-gps-track" onclick="handleTrackButton()" class="w-11 h-11 rounded-2xl bg-slate-900/90 text-white shadow-xl flex items-center justify-center hover:bg-slate-800 active:scale-95 transition border border-slate-700 backdrop-blur" title="Mode Parcours GPS (trace automatique)">
+      <i class="ph-bold ph-person-simple-walk text-xl text-lime-400"></i>
+    </button>
+
+    <button onclick="zoomToProjectExtent()" class="w-11 h-11 rounded-2xl bg-slate-900/90 text-white shadow-xl flex items-center justify-center hover:bg-slate-800 active:scale-95 transition border border-slate-700 backdrop-blur" title="Zoomer sur le projet">
+      <i class="ph-bold ph-corners-out text-xl text-slate-300"></i>
+    </button>
+  </div>
+
+  <!-- GPS STATUS PILL (Bottom Left) -->
+  <div id="gps-pill" class="hidden fixed bottom-20 left-3 z-20 bg-slate-900/95 text-white text-[11px] px-3 py-1.5 rounded-full shadow-lg border border-slate-700 flex items-center gap-2 backdrop-blur">
+    <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+    <span id="gps-coords-text">GPS: Recherche...</span>
+  </div>
+
+  <!-- OFFLINE STATUS PILL (Bottom Right) -->
+  <div id="offline-pill" class="hidden fixed bottom-20 right-3 z-20 bg-slate-900/95 text-amber-300 text-[11px] px-3 py-1.5 rounded-full shadow-lg border border-amber-500/40 flex items-center gap-2 backdrop-blur">
+    <i class="ph-bold ph-wifi-slash"></i>
+    <span>Hors-ligne — cartes consultées disponibles</span>
+  </div>
+
+  <!-- BOTTOM ACTION BAR -->
+  <div class="fixed bottom-3 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[480px] z-20 bg-slate-900/95 backdrop-blur rounded-2xl shadow-2xl border border-slate-800 p-2 flex items-center justify-between gap-2">
+    <button onclick="toggleLayersDrawer()" class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 transition border border-slate-700">
+      <i class="ph-bold ph-stack text-base text-sky-400"></i>
+      <span>Couches (<span id="layer-count">0</span>)</span>
+    </button>
+
+    <button onclick="startNewFeatureFlow()" class="flex-[1.4] py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg active:scale-95 transition">
+      <i class="ph-bold ph-plus-circle text-lg text-white"></i>
+      <span>Ajouter Entité Terrain</span>
+    </button>
+  </div>
+
+  <!-- ==================== DRAWER: LAYERS MANAGER ==================== -->
+  <div id="layers-drawer" class="hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 text-white border border-slate-800 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[80vh] flex flex-col">
+      <div class="px-5 py-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="ph-bold ph-stack text-xl text-sky-400"></i>
+          <h2 class="font-bold text-white text-base">Couches du Projet</h2>
+        </div>
+        <button onclick="toggleLayersDrawer()" class="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400">
+          <i class="ph-bold ph-x text-lg"></i>
+        </button>
+      </div>
+      <div id="layers-list" class="p-4 space-y-2.5 overflow-y-auto flex-1">
+        <p class="text-xs text-slate-400 text-center py-6">Aucune couche chargée.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: 1-CLICK GMAIL LOGIN SPLASH ==================== -->
+  <div id="auth-modal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 text-white border border-slate-800 w-full max-w-md rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-6 pt-7 pb-5 bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 border-b border-slate-800 text-center relative">
+        <button onclick="closeAuthModal()" class="absolute top-4 right-4 p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400">
+          <i class="ph-bold ph-x text-lg"></i>
+        </button>
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-xl shadow-emerald-950/70 mb-3">
+          <i class="ph-bold ph-compass text-3xl text-white"></i>
+        </div>
+        <h2 class="font-bold text-xl tracking-tight text-white">EN_NAJI SIG Terrain</h2>
+        <p class="text-xs text-slate-400 mt-1">Collecte de données GPS, Photos, Vidéos & Audios synchronisée avec QGIS</p>
+      </div>
+
+      <div class="p-6 space-y-4 overflow-y-auto">
+        <!-- 1-Click Gmail Login Button -->
+        <button onclick="connectGoogleDrive()" class="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-slate-100 active:scale-[0.99] text-slate-900 font-bold text-sm flex items-center justify-center gap-3 shadow-lg transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24">
+            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+            <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.2 7.24 24 12 24Z"/>
+            <path fill="#FBBC05" d="M5.02 14.03c-.25-.74-.39-1.54-.39-2.36 0-.82.14-1.62.39-2.36V6.17H1.01C.37 7.45 0 8.89 0 10.42s.37 2.97 1.01 4.25l4.01-3.14Z"/>
+            <path fill="#EA4335" d="M12 4.75c1.79 0 3.41.62 4.68 1.82l3.51-3.51C18.07 1.19 15.3 0 12 0 7.24 0 3.05 2.8 1.01 6.83l4.01 3.14c.98-2.95 3.73-5.22 6.98-5.22Z"/>
+          </svg>
+          <span>Se connecter avec Google (Gmail)</span>
+        </button>
+
+        <div id="auth-user-info" class="hidden p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between">
+          <div class="flex items-center gap-2 min-w-0">
+            <i class="ph-bold ph-check-circle text-base text-emerald-400 shrink-0"></i>
+            <span id="auth-status-label" class="font-medium truncate">Connecté à Google Drive</span>
+          </div>
+          <button onclick="fetchCloudProjects()" class="text-white font-bold underline shrink-0 ml-2">Projets →</button>
+        </div>
+
+        <div class="relative flex py-1 items-center">
+          <div class="flex-grow border-t border-slate-800"></div>
+          <span class="flex-shrink mx-3 text-[11px] font-semibold text-slate-500 uppercase">Test rapide sans connexion</span>
+          <div class="flex-grow border-t border-slate-800"></div>
+        </div>
+
+        <!-- Secondary Offline Demo Button -->
+        <button onclick="loadDemoProject()" class="w-full py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 border border-slate-700 transition">
+          <i class="ph-bold ph-play-circle text-base text-emerald-400"></i>
+          <span>Mode Démo Hors-Ligne (app_test_snc)</span>
+        </button>
+
+        <!-- PWA Install Button -->
+        <button id="btn-install-app" onclick="installApp()" class="hidden w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg transition">
+          <i class="ph-bold ph-download-simple text-base"></i>
+          <span>Installer l'application (PWA)</span>
+        </button>
+        <p id="ios-install-hint" class="hidden text-center text-[11px] text-slate-500 leading-relaxed">
+          Sur iPhone / iPad : touchez <b>Partager</b> puis <b>« Sur l'écran d'accueil »</b>.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CLOUD PROJECTS LIST ==================== -->
+  <div id="projects-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-slate-900 text-white border border-slate-800 w-full max-w-md rounded-3xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div class="px-5 py-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="font-bold text-base">Projets dans Naji_SIG_Cloud</h2>
+          <p class="text-[11px] text-slate-400">Sélectionnez un projet publié depuis QGIS</p>
+        </div>
+        <div class="flex items-center gap-1">
+          <button onclick="fetchCloudProjects()" class="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400" title="Actualiser">
+            <i class="ph-bold ph-arrows-clockwise text-lg"></i>
+          </button>
+          <button onclick="closeProjectsModal()" class="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400">
+            <i class="ph-bold ph-x text-lg"></i>
+          </button>
+        </div>
+      </div>
+      <div id="projects-list" class="p-4 space-y-2.5 overflow-y-auto flex-1">
+        <p class="text-xs text-slate-400 text-center py-6">Connectez-vous avec Google (Gmail) pour voir vos projets.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: LAYER PICKER FOR NEW FEATURE ==================== -->
+  <div id="layer-picker-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 text-white border border-slate-800 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+        <h2 class="font-bold text-white text-sm">Choisir la couche à saisir</h2>
+        <button onclick="closeLayerPickerModal()" class="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400">
+          <i class="ph-bold ph-x"></i>
+        </button>
+      </div>
+      <div id="layer-picker-list" class="p-4 space-y-2 max-h-[60vh] overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: DYNAMIC MULTIMEDIA ATTRIBUTE FORM ==================== -->
+  <div id="feature-form-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white text-slate-900 w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h2 id="form-modal-title" class="font-bold text-base">Formulaire Terrain</h2>
+          <p id="form-modal-subtitle" class="text-[11px] text-slate-400">Saisie d'attributs & médias</p>
+        </div>
+        <button onclick="closeFeatureFormModal()" class="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white">
+          <i class="ph-bold ph-x text-lg"></i>
+        </button>
+      </div>
+
+      <form id="dynamic-feature-form" onsubmit="saveFeatureForm(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+        <!-- Dynamic fields injected here -->
+      </form>
+
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <button id="btn-delete-feature" type="button" onclick="deleteCurrentFeature()" class="hidden px-3.5 py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-xs">
+          Supprimer
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" onclick="closeFeatureFormModal()" class="px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs">
+            Annuler
+          </button>
+          <button type="submit" form="dynamic-feature-form" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow flex items-center gap-1.5">
+            <i class="ph-bold ph-check-circle text-base"></i>
+            Enregistrer
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: DESSIN PRO — FORMES RAPIDES ==================== -->
+  <div id="shapes-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 text-white border border-slate-800 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="font-bold text-sm">Dessin Pro — Formes rapides</h2>
+          <p class="text-[11px] text-slate-400">Cercle (rayon), Rectangle, Décalage (Buffer)</p>
+        </div>
+        <button onclick="closeShapesModal()" class="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400"><i class="ph-bold ph-x"></i></button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-400 uppercase tracking-wide">Couche cible (Polygon)</label>
+          <select id="shapes-target-layer" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-800 border border-slate-700 text-white focus:outline-none"></select>
+        </div>
+        <button onclick="startShapeDraw('circle')" class="w-full p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-between text-left transition">
+          <div class="flex items-center gap-3">
+            <span class="w-9 h-9 rounded-xl bg-violet-600/20 border border-violet-500/30 text-violet-300 flex items-center justify-center"><i class="ph-bold ph-circle text-lg"></i></span>
+            <div>
+              <p class="font-bold text-xs text-white">Cercle</p>
+              <p class="text-[11px] text-slate-400">Centre + rayon en mètres (ex : zone sécurité 50 m)</p>
+            </div>
+          </div>
+          <i class="ph-bold ph-caret-right text-slate-400"></i>
+        </button>
+        <button onclick="startShapeDraw('rect')" class="w-full p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-between text-left transition">
+          <div class="flex items-center gap-3">
+            <span class="w-9 h-9 rounded-xl bg-violet-600/20 border border-violet-500/30 text-violet-300 flex items-center justify-center"><i class="ph-bold ph-square text-lg"></i></span>
+            <div>
+              <p class="font-bold text-xs text-white">Rectangle</p>
+              <p class="text-[11px] text-slate-400">Touchez deux coins opposés sur la carte</p>
+            </div>
+          </div>
+          <i class="ph-bold ph-caret-right text-slate-400"></i>
+        </button>
+        <button onclick="startShapeDraw('buffer')" class="w-full p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-between text-left transition">
+          <div class="flex items-center gap-3">
+            <span class="w-9 h-9 rounded-xl bg-violet-600/20 border border-violet-500/30 text-violet-300 flex items-center justify-center"><i class="ph-bold ph-circle-dashed text-lg"></i></span>
+            <div>
+              <p class="font-bold text-xs text-white">Décalage (Offset / Buffer)</p>
+              <p class="text-[11px] text-slate-400">Rayon autour d'un objet existant (coffret, poteau...)</p>
+            </div>
+          </div>
+          <i class="ph-bold ph-caret-right text-slate-400"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: MODE PARCOURS GPS ==================== -->
+  <div id="track-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 text-white border border-slate-800 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="font-bold text-sm">Mode Parcours GPS (Trace automatique)</h2>
+          <p class="text-[11px] text-slate-400">Marchez sur le terrain : la géométrie se dessine toute seule</p>
+        </div>
+        <button onclick="closeTrackModal()" class="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400"><i class="ph-bold ph-x"></i></button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-400 uppercase tracking-wide">Couche à tracer</label>
+          <select id="track-target-layer" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-800 border border-slate-700 text-white focus:outline-none"></select>
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-400 uppercase tracking-wide">Ajouter un sommet tous les...</label>
+          <select id="track-interval" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-800 border border-slate-700 text-white focus:outline-none">
+            <option value="3">3 mètres (précis)</option>
+            <option value="5" selected>5 mètres</option>
+            <option value="10">10 mètres (rapide)</option>
+          </select>
+        </div>
+        <button onclick="confirmTrackStart()" class="w-full py-3.5 rounded-2xl bg-lime-600 hover:bg-lime-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg">
+          <i class="ph-bold ph-person-simple-walk text-lg"></i> Démarrer le parcours
+        </button>
+        <p class="text-[11px] text-slate-400 leading-relaxed">Astuce : le GPS doit être activé. À la fin, appuyez sur « Terminer » dans la bannière de saisie pour remplir le formulaire.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SYMBOLOGIE PRO — PANNEAU DE STYLE ==================== -->
+  <div id="style-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white text-slate-900 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h2 class="font-bold text-base">Style de la couche</h2>
+          <p id="style-layer-name" class="text-[11px] text-slate-400">—</p>
+        </div>
+        <button onclick="closeStyleModal()" class="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"><i class="ph-bold ph-x text-lg"></i></button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto flex-1">
+        <div class="flex items-center justify-between gap-3">
+          <label class="text-xs font-bold text-slate-700 uppercase tracking-wide">Couleur de base</label>
+          <input id="style-color" type="color" class="w-12 h-9 rounded-lg border border-slate-300 cursor-pointer" />
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide">Icône des points</label>
+          <select id="style-point-icon" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:border-slate-900 focus:outline-none">
+            <option value="none">Cercle simple (par défaut)</option>
+            <option value="coffret">Coffret électrique</option>
+            <option value="poteau">Poteau</option>
+            <option value="camera">Caméra</option>
+            <option value="arbre">Arbre</option>
+            <option value="vanne">Vanne d'eau</option>
+            <option value="pin">Épingle générique</option>
+          </select>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide">Taille des icônes</label>
+          <select id="style-icon-size" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:border-slate-900 focus:outline-none">
+            <option value="small">Petit</option>
+            <option value="medium">Moyen</option>
+            <option value="large">Grand</option>
+          </select>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide">Épaisseur des lignes : <span id="style-weight-val">3</span></label>
+          <input id="style-weight" type="range" min="1" max="10" step="1" class="w-full accent-emerald-600" oninput="document.getElementById('style-weight-val').textContent = this.value" />
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide">Type de ligne</label>
+          <select id="style-line-style" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:border-slate-900 focus:outline-none">
+            <option value="solid">Trait continu</option>
+            <option value="dashed">Pointillé (câble souterrain)</option>
+            <option value="dotted">Pointillé fin</option>
+            <option value="arrow">Flèches de direction</option>
+          </select>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide">Opacité du remplissage : <span id="style-opacity-val">32%</span></label>
+          <input id="style-fill-opacity" type="range" min="0" max="100" step="5" class="w-full accent-emerald-600" oninput="document.getElementById('style-opacity-val').textContent = this.value + '%'" />
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 space-y-3">
+          <p class="text-xs font-bold text-slate-700 uppercase tracking-wide">Étiquettes (Labels)</p>
+          <select id="style-label-field" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:border-slate-900 focus:outline-none"></select>
+          <div class="grid grid-cols-2 gap-3">
+            <select id="style-label-size" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:border-slate-900 focus:outline-none">
+              <option value="small">Texte petit</option>
+              <option value="medium">Texte moyen</option>
+              <option value="large">Texte grand</option>
+            </select>
+            <select id="style-label-bg" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:border-slate-900 focus:outline-none">
+              <option value="white">Fond blanc</option>
+              <option value="black">Fond noir</option>
+              <option value="none">Sans fond</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <button onclick="openCategoriesFromStyle()" class="px-3.5 py-2.5 rounded-xl bg-violet-100 hover:bg-violet-200 text-violet-700 font-bold text-xs flex items-center gap-1.5">
+          <i class="ph-bold ph-palette text-base"></i> Catégorisée
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button onclick="resetLayerStyle()" class="px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs">Réinitialiser</button>
+          <button onclick="saveLayerStyle()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow flex items-center gap-1.5">
+            <i class="ph-bold ph-check-circle text-base"></i> Appliquer
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SYMBOLOGIE CATÉGORISÉE ==================== -->
+  <div id="categories-modal" class="hidden fixed inset-0 z-[55] bg-slate-950/85 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white text-slate-900 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h2 class="font-bold text-base">Symbologie catégorisée</h2>
+          <p class="text-[11px] text-slate-400">Couleur selon un attribut (ex : etat = Bon → Vert)</p>
+        </div>
+        <button onclick="closeCategoriesModal()" class="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"><i class="ph-bold ph-x text-lg"></i></button>
+      </div>
+      <div class="p-5 space-y-3 overflow-y-auto flex-1">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide">Attribut (champ)</label>
+          <select id="cat-field-select" onchange="rebuildCategoryValues()" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:border-slate-900 focus:outline-none"></select>
+        </div>
+        <div id="cat-values-list" class="space-y-2"></div>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <button onclick="disableCategories()" class="px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs">Désactiver</button>
+        <button onclick="applyCategories()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow flex items-center gap-1.5">
+          <i class="ph-bold ph-check-circle text-base"></i> Appliquer les couleurs
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-2xl border border-slate-700 flex items-center gap-2">
+    <i id="toast-icon" class="ph-bold ph-info text-sky-400 text-base"></i>
+    <span id="toast-msg">Message</span>
+  </div>
+
+  <script src="app-core.js"></script>
+  <script src="app-pro.js"></script>
+</body>
+  </html>
