@@ -1,17 +1,95 @@
     // =========================================================================
-    // 9-bis. DESSIN PRO — Édition des sommets (glisser-déposer)
+    // 9-bis. MODE ÉDITION QGIS — bascule Consultation ⇄ Édition (curseur réticule)
     // =========================================================================
-    function toggleEditMode() {
+    function toggleEditionMode() {
+      if (!currentProject) {
+        showToast("Ouvrez d'abord un projet (Gmail ou Démo)", "warning");
+        openAuthModal();
+        return;
+      }
+
       editModeActive = !editModeActive;
-      const btn = document.getElementById("btn-edit-vertices");
+      const mapEl = document.getElementById("map");
+
       if (editModeActive) {
-        btn.classList.add("ring-2", "ring-amber-400");
-        if (digitizingState) cancelDigitizing();
+        // Activation : nettoyage des sessions en cours + curseur de dessin QGIS
+        cancelDigitizing();
+        cancelShapeDraw();
         endVertexEdit();
-        showToast("Mode Édition : touchez une entité puis glissez ses sommets", "info");
+        mapEl.classList.add("edit-cursor");
+        updateEditionButtonUI();
+        chooseEditLayer();
+        showToast("Mode Édition activé — choisissez la couche puis dessinez", "check");
       } else {
-        btn.classList.remove("ring-2", "ring-amber-400");
+        // Désactivation : retour en consultation (lecture seule)
+        activeEditLayer = null;
+        cancelDigitizing();
+        cancelShapeDraw();
         endVertexEdit();
+        mapEl.classList.remove("edit-cursor");
+        updateEditionButtonUI();
+        showToast("Mode consultation : consultation seule de la carte", "info");
+      }
+    }
+
+    // Choix de la couche à éditer (comme dans QGIS : sélection de la couche active)
+    function chooseEditLayer() {
+      if (!currentProject || !editModeActive) return;
+      const layerNames = Object.keys(currentProject.schema.layers || {});
+
+      if (layerNames.length === 1) {
+        activeEditLayer = layerNames[0];
+        updateEditionButtonUI();
+        return;
+      }
+
+      document.getElementById("layer-picker-title").textContent = "Édition : couche à éditer";
+      const listEl = document.getElementById("layer-picker-list");
+      listEl.innerHTML = "";
+      layerNames.forEach(name => {
+        const lMeta = currentProject.schema.layers[name];
+        const btn = document.createElement("button");
+        btn.className = "w-full p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-between text-left transition";
+        btn.innerHTML = `
+          <div class="flex items-center gap-3">
+            <span class="w-4 h-4 rounded-full border border-white/40" style="background:${lMeta.color}"></span>
+            <div>
+              <p class="font-bold text-xs text-white">${name}</p>
+              <p class="text-[11px] text-slate-400">Type : ${lMeta.geometry}</p>
+            </div>
+          </div>
+          <i class="ph-bold ph-pencil-simple text-lg text-amber-400"></i>
+        `;
+        btn.onclick = () => {
+          closeLayerPickerModal();
+          activeEditLayer = name;
+          updateEditionButtonUI();
+          showToast(`Couche d'édition : ${name} — « Ajouter Entité » dessinera dessus`, "info");
+        };
+        listEl.appendChild(btn);
+      });
+      document.getElementById("layer-picker-modal").classList.remove("hidden");
+    }
+
+    function updateEditionButtonUI() {
+      const btn = document.getElementById("btn-toggle-edition");
+      const caret = document.getElementById("btn-pick-edit-layer");
+      const label = document.getElementById("edition-label");
+      const icon = document.getElementById("edition-icon");
+      if (!btn) return;
+
+      if (editModeActive) {
+        btn.classList.remove("bg-slate-800", "text-slate-200", "hover:bg-slate-700");
+        btn.classList.add("bg-amber-500", "text-slate-950");
+        caret.classList.remove("hidden");
+        label.textContent = activeEditLayer ? `Édition : ${activeEditLayer}` : "Édition active";
+        icon.className = "ph-bold ph-pencil-simple text-base text-slate-950";
+      } else {
+        btn.classList.add("bg-slate-800", "text-slate-200", "hover:bg-slate-700");
+        btn.classList.remove("bg-amber-500", "text-slate-950");
+        caret.classList.add("hidden");
+        label.textContent = "Activer Édition";
+        icon.className = "ph-bold ph-pencil-simple text-base text-amber-400";
       }
     }
 
@@ -109,6 +187,10 @@
         openAuthModal();
         return;
       }
+      if (!editModeActive) {
+        showToast("Mode consultation — activez « Activer Édition » pour tracer un parcours", "warning");
+        return;
+      }
       const candidates = Object.entries(currentProject.schema.layers || {})
         .filter(([, meta]) => /line|polygon|polygone/i.test(meta.geometry || ""));
       if (candidates.length === 0) {
@@ -182,6 +264,10 @@
       if (!currentProject) {
         showToast("Ouvrez d'abord un projet (Gmail ou Démo)", "warning");
         openAuthModal();
+        return;
+      }
+      if (!editModeActive) {
+        showToast("Mode consultation — activez « Activer Édition » pour dessiner des formes", "warning");
         return;
       }
       const polygonLayers = Object.entries(currentProject.schema.layers || {})
