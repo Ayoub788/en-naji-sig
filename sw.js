@@ -4,7 +4,7 @@
    - Map tiles cached for offline field work
    - Google Drive / OAuth requests always go to the network
    ========================================================================= */
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const SHELL_CACHE = `en-naji-shell-${VERSION}`;
 const RUNTIME_CACHE = `en-naji-runtime-${VERSION}`;
 const TILE_CACHE = "en-naji-tiles-v1";
