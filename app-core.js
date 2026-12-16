@@ -31,7 +31,8 @@
     let activeAudioChunks = [];
 
     // ===== DESSIN PRO & SYMBOLOGIE PRO state =====
-    let editModeActive = false;
+    let editModeActive = false; // Mode Édition QGIS : false = consultation (lecture seule), true = édition/dessin
+    let activeEditLayer = null; // Couche choisie pour l'édition (bouton « Activer Édition »)
     let editSession = null; // { layerName, feature, featureIndex, coords, handleLayer, outline, outlineIsPolygon }
     let trackingState = null; // { layerName, minDistM, lastVertex }
     let shapeDrawState = null; // { mode: 'circle'|'rect'|'buffer', layerName, step, firstCorner, tempLayer }
@@ -171,6 +172,10 @@
       if (!currentProject) {
         showToast("Ouvrez d'abord un projet", "warning");
         openAuthModal();
+        return;
+      }
+      if (!editModeActive) {
+        showToast("Mode consultation — activez « Activer Édition » pour capturer un point", "warning");
         return;
       }
       if (!userLocation) {
@@ -439,15 +444,30 @@
           }
         }
 
+        // QGIS .qml — import automatique de la symbologie (renderer-v2)
+        const qmlStyles = {};
+        for (const [layerName, lMeta] of Object.entries(schema.layers || {})) {
+          const baseName = (lMeta.geojson_file || `${layerName}.geojson`).replace(/\.geojson$/i, "");
+          const qmlFile = files.find(f => f.name === `${layerName}.qml` || f.name === `${baseName}.qml`);
+          if (!qmlFile) continue;
+          try {
+            const qmlRes = await driveFetch(`https://www.googleapis.com/drive/v3/files/${qmlFile.id}?alt=media`);
+            const parsed = parseQmlStyle(await qmlRes.text());
+            if (parsed) qmlStyles[layerName] = parsed;
+          } catch (_) { /* symbologie .qml optionnelle : on ignore l'erreur */ }
+        }
+
         closeProjectsModal();
         mountProject({
           id: folderId,
           name: folderName,
           schema,
           layersData,
-          fileIdsMap
+          fileIdsMap,
+          qmlStyles
         });
-        showToast(`Projet '${folderName}' chargé depuis Drive ✔`, "check");
+        const qmlCount = Object.keys(qmlStyles).length;
+        showToast(`Projet '${folderName}' chargé depuis Drive ✔${qmlCount ? ` (${qmlCount} symbologie(s) QGIS)` : ""}`, "check");
       } catch (err) {
         listEl.innerHTML = `<p class="text-xs text-rose-400 text-center py-6">${err.message}</p>`;
       }
@@ -467,10 +487,15 @@
         schema: projObj.schema,
         layersData: projObj.layersData,
         fileIdsMap: projObj.fileIdsMap || {},
+        qmlStyles: projObj.qmlStyles || {},
         leafletLayers: {},
         visibility: {},
         styles: {}
       };
+
+      // Le projet change : la couche d'édition choisie n'est plus garantie
+      activeEditLayer = null;
+      if (typeof updateEditionButtonUI === "function") updateEditionButtonUI();
 
       pendingMediaFiles = [];
       resetUnsyncedCount();
@@ -490,22 +515,27 @@
     }
 
     // ===== SYMBOLOGIE PRO : configuration de style par couche =====
+    // Tailles par défaut agrandies pour la lisibilité sur mobile :
+    // points radius 11px + bordure blanche épaisse, lignes/polygones weight 3.5
     function getLayerStyleCfg(layerName) {
       if (!currentProject.styles) currentProject.styles = {};
       if (!currentProject.styles[layerName]) {
         const meta = currentProject.schema.layers[layerName] || {};
+        const qml = (currentProject.qmlStyles || {})[layerName] || {};
         currentProject.styles[layerName] = {
-          color: meta.color || "#3388ff",
-          weight: 3,
-          dashArray: "",
+          color: qml.color || meta.color || "#3388ff",
+          strokeColor: qml.strokeColor || "",
+          weight: qml.weight || 3.5,
+          dashArray: qml.dashArray || "",
           arrow: false,
-          fillOpacity: 0.32,
+          fillOpacity: (qml.fillOpacity !== undefined && qml.fillOpacity !== null) ? qml.fillOpacity : 0.32,
           pointIcon: "none",
           iconSize: "medium",
+          pointRadius: qml.pointRadius || 11,
           labelField: "",
           labelSize: "small",
           labelBg: "white",
-          categories: null // { field, colors: { valeur: couleur } }
+          categories: qml.categories || null // { field, colors: { valeur: couleur } }
         };
       }
       return currentProject.styles[layerName];
@@ -523,6 +553,108 @@
 
     function escHtml(s) {
       return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    // ===== Import QGIS .qml — parsing du XML renderer-v2 (singleSymbol & categorizedSymbol) =====
+    function qmlColorToHex(c) {
+      if (!c) return null;
+      c = String(c).trim();
+      if (c.startsWith("#")) {
+        // #RRGGBBAA → #RRGGBB (l'alpha est géré séparément)
+        return c.length === 9 ? c.slice(0, 7).toLowerCase() : c.toLowerCase();
+      }
+      const parts = c.split(",").map(Number);
+      if (parts.length < 3 || parts.slice(0, 3).some(n => !isFinite(n))) return null;
+      const to2 = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+      return `#${to2(parts[0])}${to2(parts[1])}${to2(parts[2])}`;
+    }
+
+    function qmlAlphaToOpacity(c) {
+      if (!c) return null;
+      const parts = String(c).split(",").map(Number);
+      if (parts.length >= 4 && isFinite(parts[3])) return Math.max(0, Math.min(1, parts[3] / 255));
+      return null;
+    }
+
+    function qmlPropsFromSymbol(symbolEl) {
+      const props = {};
+      if (!symbolEl) return props;
+      symbolEl.querySelectorAll("layer > prop").forEach(p => {
+        // QGIS 3 : <prop k="color">51,160,44,255</prop> (valeur = contenu texte)
+        // QGIS 2 : <prop k="color" v="51,160,44,255"/> (valeur = attribut v)
+        const val = p.getAttribute("v") || p.textContent;
+        if (val !== null && val !== undefined && String(val).trim() !== "") {
+          props[p.getAttribute("k")] = String(val).trim();
+        }
+      });
+      return props;
+    }
+
+    function qmlStyleFromProps(props) {
+      const out = {};
+      const mainColor = qmlColorToHex(props.color || props.line_color || props.fill_color);
+      if (mainColor) out.color = mainColor;
+
+      const stroke = qmlColorToHex(props.outline_color || props.color_border);
+      if (stroke) out.strokeColor = stroke;
+
+      const alphaOp = qmlAlphaToOpacity(props.color || props.fill_color);
+      if (alphaOp !== null) out.fillOpacity = alphaOp;
+
+      // Épaisseur QGIS en mm → pixels (≈ 3.77 px/mm), minimum 2.5 pour rester lisible sur mobile
+      let wMm = parseFloat(props.line_width != null ? props.line_width : props.outline_width);
+      if (!isFinite(wMm)) wMm = 0.5;
+      out.weight = Math.max(2.5, Math.min(12, Math.round(wMm * 3.77 * 2) / 2));
+
+      // Style de trait : dash / dot (câble souterrain vs aérien)
+      const ls = String(props.line_style || props.outline_style || "").toLowerCase();
+      if (ls === "dash" || props.use_custom_dash === "1") out.dashArray = "8,6";
+      else if (ls === "dot" || ls === "dot line") out.dashArray = "2,7";
+
+      // Taille des points (mm) → rayon en px
+      let sz = parseFloat(props.size);
+      if (isFinite(sz)) out.pointRadius = Math.max(8, Math.min(18, Math.round(sz * 2.6)));
+
+      return out;
+    }
+
+    function parseQmlStyle(xmlText) {
+      try {
+        const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+        if (doc.querySelector("parsererror")) return null;
+        const renderer = doc.querySelector("renderer-v2");
+        if (!renderer) return null;
+
+        const symbols = {};
+        renderer.querySelectorAll("symbols > symbol").forEach(s => {
+          symbols[s.getAttribute("name")] = s;
+        });
+
+        const firstSymbol = symbols[Object.keys(symbols)[0]] || renderer.querySelector("symbols > symbol");
+        const base = qmlStyleFromProps(qmlPropsFromSymbol(firstSymbol));
+
+        // Symbologie catégorisée QGIS : renderer-v2 type="categorizedSymbol" attr="etat"
+        const type = renderer.getAttribute("type") || "";
+        if (type === "categorizedSymbol") {
+          const field = renderer.getAttribute("attr");
+          const colors = {};
+          renderer.querySelectorAll("categories > category").forEach(cat => {
+            const value = cat.getAttribute("value");
+            const sym = symbols[cat.getAttribute("symbol")];
+            if (!value || !sym) return;
+            const p = qmlPropsFromSymbol(sym);
+            const hex = qmlColorToHex(p.color || p.line_color || p.fill_color);
+            if (hex) colors[value] = hex;
+          });
+          if (field && Object.keys(colors).length > 0) {
+            base.categories = { field, colors };
+          }
+        }
+
+        return (base.color || base.categories) ? base : null;
+      } catch (_) {
+        return null;
+      }
     }
 
     function featureColor(layerName, feature) {
@@ -597,7 +729,7 @@
 
       const lLayer = L.geoJSON(geojson, {
         style: (feature) => ({
-          color: featureColor(layerName, feature),
+          color: cfg.strokeColor || featureColor(layerName, feature),
           weight: cfg.weight,
           fillColor: featureColor(layerName, feature),
           fillOpacity: cfg.fillOpacity,
@@ -609,10 +741,10 @@
             return L.marker(latlng, { icon: buildPointDivIcon(color, cfg) });
           }
           return L.circleMarker(latlng, {
-            radius: 9,
+            radius: cfg.pointRadius || 11,
             fillColor: color,
             color: "#ffffff",
-            weight: 2.5,
+            weight: 3,
             opacity: 1,
             fillOpacity: 0.92
           });
@@ -643,14 +775,16 @@
             if (digitizingState || shapeDrawState) return;
             L.DomEvent.stopPropagation(e);
 
-            // DESSIN PRO : mode édition des sommets (glisser-déposer)
+            const idx = currentProject.layersData[layerName].features.indexOf(feature);
+
+            // MODE ÉDITION QGIS : choix de l'action (sommets ou attributs)
             if (editModeActive) {
-              startVertexEdit(layerName, feature);
+              openFeatureActionSheet(layerName, feature, idx);
               return;
             }
 
-            const idx = currentProject.layersData[layerName].features.indexOf(feature);
-            openFeatureForm(layerName, idx, feature.geometry, feature.properties);
+            // MODE CONSULTATION : attributs en lecture seule
+            showReadonlyAttributes(layerName, feature);
           });
         }
       });
@@ -731,13 +865,25 @@
         openAuthModal();
         return;
       }
+      if (!editModeActive) {
+        showToast("Mode consultation — activez « Activer Édition » (bouton crayon) pour dessiner", "warning");
+        return;
+      }
 
       const layerNames = Object.keys(currentProject.schema.layers || {});
+
+      // Mode Édition : la couche à éditer a déjà été choisie → saisie directe
+      if (activeEditLayer && layerNames.includes(activeEditLayer)) {
+        beginDigitizing(activeEditLayer);
+        return;
+      }
+
       if (layerNames.length === 1) {
         beginDigitizing(layerNames[0]);
         return;
       }
 
+      document.getElementById("layer-picker-title").textContent = "Choisir la couche à saisir";
       const listEl = document.getElementById("layer-picker-list");
       listEl.innerHTML = "";
       layerNames.forEach(name => {
@@ -1344,6 +1490,68 @@
     function closeFeatureFormModal() {
       document.getElementById("feature-form-modal").classList.add("hidden");
       activeFormContext = null;
+    }
+
+    // =========================================================================
+    // 8-bis. MODE CONSULTATION / MODE ÉDITION QGIS (attributs & actions entité)
+    // =========================================================================
+    function showReadonlyAttributes(layerName, feature) {
+      const lMeta = currentProject.schema.layers[layerName] || {};
+      const props = feature.properties || {};
+      const geomType = feature.geometry ? feature.geometry.type : "—";
+
+      document.getElementById("readonly-layer-name").textContent = `${layerName} (${geomType})`;
+      const list = document.getElementById("readonly-attrs-list");
+      list.innerHTML = "";
+
+      const fields = lMeta.fields || [];
+      const keys = fields.length > 0 ? fields.map(f => f.name) : Object.keys(props);
+      let hasRow = false;
+      keys.forEach(k => {
+        const v = props[k];
+        if (v === undefined || v === null || v === "") return;
+        hasRow = true;
+        const row = document.createElement("div");
+        row.className = "flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700";
+        const isMedia = String(v).startsWith("media/");
+        row.innerHTML = `
+          <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wide shrink-0">${escHtml(k)}</span>
+          <span class="text-sm font-semibold text-white text-right break-all">${isMedia ? "📎 " : ""}${escHtml(String(v))}</span>
+        `;
+        list.appendChild(row);
+      });
+      if (!hasRow) {
+        list.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">Aucun attribut renseigné sur cette entité.</p>';
+      }
+      document.getElementById("readonly-modal").classList.remove("hidden");
+    }
+
+    function closeReadonlyModal() {
+      document.getElementById("readonly-modal").classList.add("hidden");
+    }
+
+    let actionSheetContext = null; // { layerName, feature, idx }
+
+    function openFeatureActionSheet(layerName, feature, idx) {
+      actionSheetContext = { layerName, feature, idx };
+      document.getElementById("feature-action-modal").classList.remove("hidden");
+    }
+
+    function closeFeatureActionModal() {
+      document.getElementById("feature-action-modal").classList.add("hidden");
+      actionSheetContext = null;
+    }
+
+    function featureActionGeometry() {
+      const ctx = actionSheetContext;
+      closeFeatureActionModal();
+      if (ctx) startVertexEdit(ctx.layerName, ctx.feature);
+    }
+
+    function featureActionAttributes() {
+      const ctx = actionSheetContext;
+      closeFeatureActionModal();
+      if (ctx) openFeatureForm(ctx.layerName, ctx.idx, ctx.feature.geometry, ctx.feature.properties || {});
     }
 
     function incrementUnsyncedCount() {
