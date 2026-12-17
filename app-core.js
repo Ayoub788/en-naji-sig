@@ -30,6 +30,29 @@ let activeAudioRecorder = null;
 let activeAudioChunks = [];
 
 // =========================================================================
+// COMPTEUR D'IDENTIFIANT UNIQUE AUTO-INCRÉMENTÉ (JAMAIS DE DOUBLON)
+// =========================================================================
+function getAndIncrementNextId(layerName) {
+  const lMeta = currentProject.schema.layers[layerName];
+  if (!lMeta) return 1;
+  const idField = lMeta.id_field || "id_objet";
+  let nextId = parseInt(lMeta.next_id || 1, 10);
+
+  const feats = (currentProject.geojsonData[layerName]?.features) || [];
+  let maxId = 0;
+  feats.forEach(f => {
+    const val = parseInt(f.properties?.[idField], 10);
+    if (!isNaN(val) && val > maxId) maxId = val;
+  });
+
+  if (nextId <= maxId) nextId = maxId + 1;
+
+  // Incrément définitif : même après suppression, un ancien ID n'est jamais réutilisé
+  lMeta.next_id = nextId + 1;
+  return nextId;
+}
+
+// =========================================================================
 // BASE DE DONNÉES LOCALE INDEXEDDB (ZÉRO PERTE DE DONNÉES HORS-LIGNE)
 // =========================================================================
 const IDB_NAME = "EN_NAJI_SIG_DB";
@@ -426,6 +449,8 @@ function loadDemoProject() {
     layers: {
       releve_3: {
         geometry: "Point",
+        id_field: "id_objet",
+        next_id: 3,
         color: "#84cc16",
         symbology: {
           type: "categorized",
@@ -440,6 +465,7 @@ function loadDemoProject() {
         },
         geojson_file: "releve_3.geojson",
         fields: [
+          { name: "id_objet", type: "Identifiant" },
           { name: "nom_objet", type: "Liste de choix", choices: ["A", "B", "C", "D"] },
           { name: "observation", type: "Texte", choices: [] },
           { name: "photo_terrain", type: "Photo", choices: [] }
@@ -447,6 +473,8 @@ function loadDemoProject() {
       },
       releve_2: {
         geometry: "LineString",
+        id_field: "id_objet",
+        next_id: 2,
         color: "#22c55e",
         symbology: {
           type: "categorized",
@@ -459,12 +487,15 @@ function loadDemoProject() {
         },
         geojson_file: "releve_2.geojson",
         fields: [
+          { name: "id_objet", type: "Identifiant" },
           { name: "nom_objet", type: "Liste de choix", choices: ["A", "B"] },
           { name: "observation", type: "Texte", choices: [] }
         ]
       },
       releve_1: {
         geometry: "Polygon",
+        id_field: "id_objet",
+        next_id: 2,
         color: "#b45309",
         symbology: {
           type: "categorized",
@@ -479,6 +510,7 @@ function loadDemoProject() {
         },
         geojson_file: "releve_1.geojson",
         fields: [
+          { name: "id_objet", type: "Identifiant" },
           { name: "nom_objet", type: "Liste de choix", choices: ["A", "B", "C", "D"] },
           { name: "observation", type: "Texte", choices: [] }
         ]
@@ -494,14 +526,14 @@ function loadDemoProject() {
     schema: demoSchema,
     geojsonData: {
       releve_3: { type: "FeatureCollection", features: [
-        { type: "Feature", properties: { nom_objet: "A", observation: "Coffret principal" }, geometry: { type: "Point", coordinates: [-5.3688, 35.5789] } },
-        { type: "Feature", properties: { nom_objet: "B", observation: "Borne secondaire" }, geometry: { type: "Point", coordinates: [-5.3682, 35.5784] } }
+        { type: "Feature", properties: { id_objet: 1, nom_objet: "A", observation: "Coffret principal" }, geometry: { type: "Point", coordinates: [-5.3688, 35.5789] } },
+        { type: "Feature", properties: { id_objet: 2, nom_objet: "B", observation: "Borne secondaire" }, geometry: { type: "Point", coordinates: [-5.3682, 35.5784] } }
       ]},
       releve_2: { type: "FeatureCollection", features: [
-        { type: "Feature", properties: { nom_objet: "B", observation: "Câble souterrain" }, geometry: { type: "LineString", coordinates: [[-5.3685, 35.5795], [-5.3675, 35.5778]] } }
+        { type: "Feature", properties: { id_objet: 1, nom_objet: "B", observation: "Câble souterrain" }, geometry: { type: "LineString", coordinates: [[-5.3685, 35.5795], [-5.3675, 35.5778]] } }
       ]},
       releve_1: { type: "FeatureCollection", features: [
-        { type: "Feature", properties: { nom_objet: "B", observation: "Parcelle zone B" }, geometry: { type: "Polygon", coordinates: [[[-5.3692, 35.5788], [-5.3684, 35.5788], [-5.3684, 35.5781], [-5.3692, 35.5781], [-5.3692, 35.5788]]] } }
+        { type: "Feature", properties: { id_objet: 1, nom_objet: "B", observation: "Parcelle zone B" }, geometry: { type: "Polygon", coordinates: [[[-5.3692, 35.5788], [-5.3684, 35.5788], [-5.3684, 35.5781], [-5.3692, 35.5781], [-5.3692, 35.5788]]] } }
       ]}
     },
     layerFileIds: {},
@@ -828,7 +860,12 @@ function renderEditFormView(ctx) {
   else delBtn.classList.add("hidden");
 
   const lMeta = currentProject.schema.layers[ctx.layerName];
-  const fields = (lMeta.fields && lMeta.fields.length > 0) ? lMeta.fields : [{ name: "nom", type: "Texte" }];
+  const idField = lMeta.id_field || "id_objet";
+  if (isCreate && (ctx.properties[idField] === undefined || ctx.properties[idField] === "")) {
+    ctx.properties[idField] = getAndIncrementNextId(ctx.layerName);
+  }
+
+  const fields = (lMeta.fields && lMeta.fields.length > 0) ? lMeta.fields : [{ name: idField, type: "Identifiant" }];
 
   fields.forEach(f => {
     const val = ctx.properties[f.name] ?? "";
@@ -838,6 +875,18 @@ function renderEditFormView(ctx) {
     label.className = "block text-xs font-bold text-slate-700";
     label.textContent = f.name;
     wrap.appendChild(label);
+
+    if (f.name === idField) {
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.name = f.name;
+      inp.value = val;
+      inp.readOnly = true;
+      inp.className = "w-full px-3 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 font-mono font-bold text-sm cursor-not-allowed";
+      wrap.appendChild(inp);
+      formEl.appendChild(wrap);
+      return;
+    }
 
     const fType = (f.type || "Texte").toLowerCase();
     if (fType === "liste de choix" && Array.isArray(f.choices) && f.choices.length > 0) {
