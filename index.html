@@ -47,7 +47,6 @@
       100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0); }
     }
 
-    /* Positionnement dynamique du contrôle Zoom selon l'état du panneau Couches gauche */
     .leaflet-top.leaflet-left {
       top: calc(74px + env(safe-area-inset-top));
       left: 292px;
@@ -158,10 +157,8 @@
     </div>
   </div>
 
-  <!-- BARRE D'OUTILS UNIFIÉE À DROITE (TOUS LES OUTILS + ACTIVER ÉDITION) -->
+  <!-- BARRE D'OUTILS UNIFIÉE À DROITE -->
   <aside class="fixed right-3 z-20 bg-slate-900/95 backdrop-blur border border-slate-800 rounded-2xl p-1.5 shadow-2xl flex flex-col gap-1.5 w-[68px]" style="top: calc(74px + env(safe-area-inset-top));">
-
-    <!-- 1. ACTIVER ÉDITION (CRAYON QGIS) -->
     <button id="btn-toggle-edit" onclick="toggleEditMode()" class="w-full py-2 px-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 flex flex-col items-center justify-center gap-1 transition active:scale-95" title="Activer Édition QGIS">
       <i id="edit-btn-icon" class="ph-bold ph-pencil-simple text-xl"></i>
       <span id="edit-btn-label" class="text-[9px] font-extrabold leading-tight text-center">Édition</span>
@@ -169,25 +166,21 @@
 
     <div class="h-px bg-slate-800 mx-1"></div>
 
-    <!-- 2. OUTIL MESURE (RÈGLE) -->
     <button id="btn-measure-tool" onclick="toggleMeasureTool()" class="w-full py-2 px-1 rounded-xl hover:bg-slate-800 text-slate-300 flex flex-col items-center justify-center gap-1 transition active:scale-95" title="Mesurer distance / surface">
       <i class="ph-bold ph-ruler text-xl text-purple-400"></i>
       <span class="text-[9px] font-bold leading-tight text-center">Mesure</span>
     </button>
 
-    <!-- 3. SUIVI GPS -->
     <button onclick="toggleGPS()" class="w-full py-2 px-1 rounded-xl hover:bg-slate-800 text-slate-300 flex flex-col items-center justify-center gap-1 transition active:scale-95" title="Ma position GPS">
       <i id="gps-icon" class="ph-bold ph-navigation-arrow text-xl text-sky-400"></i>
       <span class="text-[9px] font-bold leading-tight text-center">GPS</span>
     </button>
 
-    <!-- 4. POINT GPS RAPIDE -->
     <button onclick="capturePointAtCurrentGPS()" class="w-full py-2 px-1 rounded-xl hover:bg-slate-800 text-slate-300 flex flex-col items-center justify-center gap-1 transition active:scale-95" title="Capturer Point GPS">
       <i class="ph-bold ph-crosshair text-xl text-emerald-400"></i>
       <span class="text-[9px] font-bold leading-tight text-center">Point GPS</span>
     </button>
 
-    <!-- 5. PARCOURS GPS CONTINU -->
     <button id="btn-gps-track" onclick="toggleGpsTrackRecording()" class="w-full py-2 px-1 rounded-xl hover:bg-slate-800 text-slate-300 flex flex-col items-center justify-center gap-1 transition active:scale-95" title="Parcours GPS continu">
       <i id="gps-track-icon" class="ph-bold ph-path text-xl text-amber-400"></i>
       <span class="text-[9px] font-bold leading-tight text-center">Parcours</span>
@@ -195,20 +188,18 @@
 
     <div class="h-px bg-slate-800 mx-1"></div>
 
-    <!-- 6. FOND DE CARTE -->
     <button onclick="cycleBasemap()" class="w-full py-2 px-1 rounded-xl hover:bg-slate-800 text-slate-300 flex flex-col items-center justify-center gap-1 transition active:scale-95" title="Changer fond de carte">
       <i class="ph-bold ph-globe-hemisphere-west text-xl text-sky-300"></i>
       <span class="text-[9px] font-bold leading-tight text-center">Carte</span>
     </button>
 
-    <!-- 7. ZOOM PROJET -->
     <button onclick="zoomToProjectExtent()" class="w-full py-2 px-1 rounded-xl hover:bg-slate-800 text-slate-300 flex flex-col items-center justify-center gap-1 transition active:scale-95" title="Zoomer sur le projet">
       <i class="ph-bold ph-corners-out text-xl text-slate-300"></i>
       <span class="text-[9px] font-bold leading-tight text-center">Zoom</span>
     </button>
   </aside>
 
-  <!-- INDICATEUR GPS DISCRET EN HAUT À DROITE SOUS LE HEADER -->
+  <!-- INDICATEUR GPS -->
   <div id="gps-pill" class="hidden fixed right-24 z-20 bg-slate-900/90 text-white text-[11px] px-3 py-1.5 rounded-full shadow-lg border border-slate-700 flex items-center gap-1.5 backdrop-blur" style="top: calc(74px + env(safe-area-inset-top));">
     <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
     <span id="gps-coords-text" class="font-mono">GPS...</span>
@@ -289,7 +280,7 @@
     </div>
   </div>
 
-  <!-- MODAL CONSULTATION + MODIFICATION DES ATTRIBUTS & MÉDIAS -->
+  <!-- MODAL CONSULTATION + MODIFICATION -->
   <div id="feature-form-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white text-slate-900 w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
       <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
@@ -307,13 +298,9 @@
         </button>
       </div>
 
-      <!-- VUE 1 : CONSULTATION (LECTURE SEULE + APERÇU MÉDIAS) -->
       <div id="feature-consultation-view" class="hidden p-5 space-y-3 overflow-y-auto flex-1 bg-slate-50"></div>
-
-      <!-- VUE 2 : FORMULAIRE DE MODIFICATION / CRÉATION -->
       <form id="dynamic-feature-form" onsubmit="saveFeatureForm(event)" class="hidden p-5 space-y-4 overflow-y-auto flex-1"></form>
 
-      <!-- BARRE D'ACTIONS DU MODAL -->
       <div class="px-5 py-3.5 bg-slate-100 border-t border-slate-200 flex items-center justify-between gap-2">
         <button id="btn-delete-feature" type="button" onclick="deleteCurrentFeature()" class="hidden px-3.5 py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-xs flex items-center gap-1">
           <i class="ph-bold ph-trash"></i> Supprimer
