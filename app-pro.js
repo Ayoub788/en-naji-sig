@@ -35,7 +35,6 @@ function toggleEditMode(forceState = null) {
     return;
   }
 
-  // Désactiver l'outil mesure si actif
   toggleMeasureTool(false);
 
   const layerNames = currentProject.schema.layer_order || Object.keys(currentProject.schema.layers || {});
